@@ -1,22 +1,22 @@
 {
-  "name": "odysseus",
+  "name": "fahmikun",
   "version": "0.1.1",
-  "description": "Connect Codex to a scoped Odysseus instance.",
+  "description": "Connect Codex to a scoped Fahmikun instance.",
   "author": {
-    "name": "Odysseus"
+    "name": "Fahmikun"
   },
   "skills": "./skills/",
   "interface": {
-    "displayName": "Odysseus",
-    "shortDescription": "Use scoped Odysseus tools from Codex.",
-    "longDescription": "Connects Codex terminal sessions to Odysseus through user-controlled scoped API tokens. Codex must use /api/codex/* endpoints so Odysseus Settings can enforce tool access.",
-    "developerName": "Odysseus",
+    "displayName": "Fahmikun",
+    "shortDescription": "Use scoped Fahmikun tools from Codex.",
+    "longDescription": "Connects Codex terminal sessions to Fahmikun through user-controlled scoped API tokens. Codex must use /api/codex/* endpoints so Fahmikun Settings can enforce tool access.",
+    "developerName": "Fahmikun",
     "category": "Productivity",
     "capabilities": [
       "todos",
       "email",
       "scoped-api"
     ],
-    "defaultPrompt": "Use Odysseus only through configured scoped access. Check capabilities before reading or writing data."
+    "defaultPrompt": "Use Fahmikun only through configured scoped access. Check capabilities before reading or writing data."
   }
 }
