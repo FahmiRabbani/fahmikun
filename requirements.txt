@@ -43,3 +43,8 @@ qrcode[pil]
 croniter
 pytest
 pytest-asyncio
+# PTY support for the interactive embedded terminal (routes/pty_routes.py).
+# On Windows, provides ConPTY via pywinpty so TUI apps (e.g. opencode) work
+# inside the browser-embedded xterm.js panel without a native console window.
+pywinpty
+websockets

@@ -132,6 +132,10 @@ Write-Step "Launching desktop app window"
 $browserPath = $null
 $browserArgs = @()
 
+# Path untuk user-data-dir khusus Fahmikun (agar icon & identitas unik)
+$fahmikun_profile = Join-Path $PSScriptRoot "data\browser-profile"
+$fahmikun_icon    = Join-Path $PSScriptRoot "static\favicon.ico"
+
 # Common paths for Edge and Chrome
 $browserPaths = @(
     "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -164,11 +168,39 @@ if (-not $browserPath) {
 } else {
     Write-Host "Found browser: $browserPath"
     Write-Host "Opening Fahmikun in App Mode..."
-    $browserArgs = @("--app=$url", "--new-window")
-    
+
+    # Gunakan user-data-dir khusus Fahmikun agar icon taskbar unik (bukan icon Edge/Chrome)
+    if (-not (Test-Path $fahmikun_profile)) {
+        New-Item -ItemType Directory -Path $fahmikun_profile -Force | Out-Null
+    }
+    $browserArgs = @(
+        "--app=$url",
+        "--new-window",
+        "--user-data-dir=$fahmikun_profile"
+    )
+
     # Launch browser
-    Start-Process -FilePath $browserPath -ArgumentList $browserArgs
-    
+    $appProcess = Start-Process -FilePath $browserPath -ArgumentList $browserArgs -PassThru
+
+    # Update shortcut .lnk dengan icon Fahmikun (jalankan setelah browser muncul)
+    if (Test-Path $fahmikun_icon) {
+        Start-Sleep -Seconds 2
+        try {
+            $lnkPath = Join-Path $PSScriptRoot "Fahmikun Hidden.lnk"
+            $wsh = New-Object -ComObject WScript.Shell
+            $lnk = $wsh.CreateShortcut($lnkPath)
+            $lnk.TargetPath      = $browserPath
+            $lnk.Arguments       = "--app=$url --new-window --user-data-dir=`"$fahmikun_profile`""
+            $lnk.IconLocation    = "$fahmikun_icon,0"
+            $lnk.WorkingDirectory = $PSScriptRoot
+            $lnk.Description     = "Fahmikun"
+            $lnk.Save()
+            Write-Host "Shortcut 'Fahmikun Hidden.lnk' diperbarui dengan icon Fahmikun." -ForegroundColor Green
+        } catch {
+            Write-Host "Info: Tidak bisa update shortcut otomatis: $_" -ForegroundColor Yellow
+        }
+    }
+
     Write-Host "Fahmikun is running. To stop the server, close this console window or press Ctrl+C." -ForegroundColor Cyan
     $serverProcess.WaitForExit()
 }

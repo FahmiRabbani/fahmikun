@@ -7,13 +7,17 @@ user data.
 
 import asyncio
 import json
+import os
+import shutil
+import socket
+import subprocess
 import zipfile
 from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, Body, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from src.auth_helpers import require_user
 from src.tool_implementations import do_manage_notes
@@ -780,3 +784,143 @@ def setup_claude_routes() -> APIRouter:
         return StreamingResponse(buf, media_type="application/zip", headers=headers)
 
     return router
+
+
+
+# ── OpenCode embedded server state ─────────────────────────────────────────
+# Module-level so it survives across requests within the same process.
+_oc_proc: "subprocess.Popen | None" = None
+_oc_port: int = 0
+
+
+def _free_port(preferred: int = 0) -> int:
+    """Return a free TCP port. Uses `preferred` if available, else random."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(("127.0.0.1", preferred))
+        return s.getsockname()[1]
+
+
+def _oc_running() -> bool:
+    """Return True if the tracked opencode process is still alive."""
+    global _oc_proc
+    if _oc_proc is None:
+        return False
+    if _oc_proc.poll() is not None:
+        _oc_proc = None
+        return False
+    return True
+
+
+def setup_opencode_routes() -> APIRouter:
+    """Serve the OpenCode integration bundle + embedded server management.
+
+    OpenCode uses the same scope-gated `/api/codex/*` endpoints at runtime;
+    this router delivers the tool/script zip AND manages a local
+    `opencode serve` process so the Fahmikun UI can embed it via iframe.
+    """
+    router = APIRouter(prefix="/api/opencode", tags=["opencode"])
+
+    # ── Plugin bundle download ────────────────────────────────────────────
+    @router.get("/plugin.zip")
+    def plugin_zip(request: Request):
+        require_user(request)
+        root = Path(__file__).resolve().parent.parent / "integrations" / "opencode"
+        if not root.exists():
+            raise HTTPException(404, "OpenCode integration bundle not found")
+        buf = BytesIO()
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for path in sorted(root.rglob("*")):
+                if path.is_dir() or "__pycache__" in path.parts or path.suffix == ".pyc":
+                    continue
+                zf.write(path, path.relative_to(root))
+        buf.seek(0)
+        headers = {"Content-Disposition": 'attachment; filename="fahmikun-opencode-integration.zip"'}
+        return StreamingResponse(buf, media_type="application/zip", headers=headers)
+
+    # ── OpenCode embedded server: status ─────────────────────────────────
+    @router.get("/server/status")
+    def server_status(request: Request):
+        require_user(request)
+        global _oc_proc, _oc_port
+        running = _oc_running()
+        return JSONResponse({
+            "running": running,
+            "port": _oc_port if running else 0,
+            "url": f"http://127.0.0.1:{_oc_port}" if running else None,
+        })
+
+    # ── OpenCode embedded server: start ──────────────────────────────────
+    @router.post("/server/start")
+    def server_start(request: Request):
+        require_user(request)
+        global _oc_proc, _oc_port
+
+        # Already running — just return existing info
+        if _oc_running():
+            return JSONResponse({
+                "ok": True,
+                "port": _oc_port,
+                "url": f"http://127.0.0.1:{_oc_port}",
+                "started": False,
+            })
+
+        # Find opencode binary
+        oc_bin = shutil.which("opencode")
+        if not oc_bin:
+            raise HTTPException(503, "opencode binary not found on PATH. Install with: npm install -g opencode-ai")
+
+        # Pick a stable port (4096 preferred, else random)
+        try:
+            port = _free_port(4096)
+        except OSError:
+            port = _free_port(0)
+
+        kwargs: dict = {}
+        if os.name == "nt":
+            # On Windows: launch without a console window (DETACHED_PROCESS = 0x00000008)
+            kwargs["creationflags"] = 0x00000008
+
+        try:
+            proc = subprocess.Popen(
+                [oc_bin, "serve", "--port", str(port), "--hostname", "127.0.0.1"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL,
+                **kwargs,
+            )
+        except Exception as exc:
+            raise HTTPException(500, f"Failed to start opencode: {exc}")
+
+        _oc_proc = proc
+        _oc_port = port
+
+        return JSONResponse({
+            "ok": True,
+            "port": port,
+            "url": f"http://127.0.0.1:{port}",
+            "started": True,
+        })
+
+    # ── OpenCode embedded server: stop ───────────────────────────────────
+    @router.post("/server/stop")
+    def server_stop(request: Request):
+        require_user(request)
+        global _oc_proc, _oc_port
+        if not _oc_running():
+            return JSONResponse({"ok": True, "stopped": False})
+        try:
+            _oc_proc.terminate()
+            try:
+                _oc_proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                _oc_proc.kill()
+        except Exception:
+            pass
+        _oc_proc = None
+        _oc_port = 0
+        return JSONResponse({"ok": True, "stopped": True})
+
+    return router
+
+

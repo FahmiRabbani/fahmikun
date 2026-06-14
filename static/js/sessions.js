@@ -9,6 +9,7 @@ import { providerLogo } from './providers.js';
 import { initModelPicker, updateModelPicker } from './modelPicker.js';
 import themeModule from './theme.js';
 import spinnerModule from './spinner.js';
+import { langIcon } from './langIcons.js';
 
 const API_BASE = window.location.origin;
 
@@ -16,6 +17,17 @@ let sessions = [];
 let currentSessionId = null;
 let _sessionNavToken = 0;
 let _skipAutoSelect = false;
+
+// Tabs state management
+let openTabs = [];
+
+function saveTabs() {
+  Storage.setJSON('fahmikun-open-tabs', openTabs);
+}
+
+function loadTabs() {
+  openTabs = Storage.getJSON('fahmikun-open-tabs', []);
+}
 
 const SIDEBAR_MAX_VISIBLE = 10;
 const FOLDER_MAX_VISIBLE = 5;
@@ -1105,6 +1117,11 @@ function _postRenderSessionList(list) {
   _initSwipeToDelete(list);
   initDragSort();
   _showSwipeHint(list);
+
+  // Render tabs to update titles/active state when session list updates
+  if (typeof renderTabs === 'function') {
+    renderTabs();
+  }
 }
 
 function _initKeyboardNav(list) {
@@ -1358,6 +1375,10 @@ export async function loadSessions() {
     }
     sessions = _normalizeSessionsList(fetched);
     renderSessionList();
+    // Notify Projects module so it can render nested sessions in project sidebar
+    if (typeof Projects !== 'undefined' && Projects.onSessionsLoaded) {
+      Projects.onSessionsLoaded(sessions);
+    }
 
     const sessionsSection = uiModule.el('sessions-section');
     if (sessions.length === 0) {
@@ -1482,6 +1503,13 @@ export async function loadSessions() {
         _autoCreateInProgress = false;
       }
     }
+    // Tabs integration
+    if (openTabs.length === 0) {
+      loadTabs();
+    }
+    const activeSessionIds = new Set(sessions.filter(s => !s.archived).map(s => s.id));
+    openTabs = openTabs.filter(id => id === 'new-chat' || id.startsWith('doc-') || activeSessionIds.has(id));
+    syncSessionWithTabs(currentSessionId);
   } catch (error) {
     console.error('Error in loadSessions:', error);
     uiModule.showError('Failed to load sessions: ' + error.message);
@@ -1504,6 +1532,7 @@ export async function selectSession(id, { keepSidebar = false } = {}) {
       try { window.documentModule.clearSelection(); } catch {}
     }
     currentSessionId = id;
+    window._fahmikunActiveTabId = id;
     // Identify Assistant / task-output sessions so we don't "trap" the user
     // there on return. Skipped from both `lastSessionId` persistence and the
     // URL hash — the user complained that coming back to Fahmikun kept
@@ -1518,6 +1547,7 @@ export async function selectSession(id, { keepSidebar = false } = {}) {
         history.replaceState(null, '', '#' + id);
       }
     }
+    syncSessionWithTabs(id);
     // Restore character preset for persistent chats
     try {
       const presetsModule = window.presetsModule || (await import('./presets.js')).default;
@@ -1815,6 +1845,7 @@ export function createDirectChat(url, modelId, endpointId) {
   // Enable input
   const msgInput = document.getElementById('message');
   if (msgInput) { msgInput.disabled = false; msgInput.value = ''; msgInput.focus(); }
+  syncSessionWithTabs(null);
 }
 
 /** Actually create the session in the DB. Called on first message send. */
@@ -1915,6 +1946,7 @@ export function setCurrentSessionId(id) {
       el.classList.remove('active-session', 'active');
     });
   }
+  syncSessionWithTabs(id);
 }
 
 // Session list keyboard navigation: arrows to move, Delete to delete
@@ -3082,8 +3114,290 @@ export function setSessionHasDocs(sessionId, hasDocs) {
   }
 }
 
+// Tabs state management helpers
+export function addDocumentTab(docId) {
+  const tabId = `doc-${docId}`;
+  if (!openTabs.includes(tabId)) {
+    const idx = openTabs.indexOf(currentSessionId);
+    if (idx !== -1) {
+      openTabs.splice(idx + 1, 0, tabId);
+    } else {
+      openTabs.push(tabId);
+    }
+    saveTabs();
+  }
+}
+
+export function removeDocumentTabOnly(docId) {
+  const tabId = `doc-${docId}`;
+  const idx = openTabs.indexOf(tabId);
+  if (idx !== -1) {
+    openTabs.splice(idx, 1);
+    saveTabs();
+  }
+}
+
+export function setActiveTab(tabId) {
+  window._fahmikunActiveTabId = tabId;
+  syncTabViews();
+}
+
+export function syncTabViews() {
+  const activeTabId = window._fahmikunActiveTabId || currentSessionId || (hasPendingChat() ? 'new-chat' : null);
+  window._fahmikunActiveTabId = activeTabId;
+
+  renderTabs();
+
+  if (activeTabId && activeTabId.startsWith('doc-')) {
+    const docId = activeTabId.slice(4);
+    document.body.classList.add('doc-view-active');
+    if (window.documentModule) {
+      if (!window.documentModule.isOpenFn || !window.documentModule.isOpenFn()) {
+        window.documentModule.openPanel();
+      }
+      if (window.documentModule.getCurrentDocId() !== docId) {
+        window.documentModule.switchToDoc(docId);
+      }
+    }
+  } else {
+    document.body.classList.remove('doc-view-active');
+  }
+}
+
+function syncSessionWithTabs(id) {
+  if (id) {
+    const s = sessions.find(x => x.id === id);
+    const isTransient = s && (s.folder === 'Assistant' || s.folder === 'Tasks');
+    if (!isTransient) {
+      const newChatIdx = openTabs.indexOf('new-chat');
+      if (newChatIdx !== -1) {
+        openTabs[newChatIdx] = id;
+      } else if (!openTabs.includes(id)) {
+        openTabs.push(id);
+      }
+    }
+  } else if (_pendingChat) {
+    if (!openTabs.includes('new-chat')) {
+      openTabs.push('new-chat');
+    }
+  }
+  saveTabs();
+  syncTabViews();
+}
+
+function closeTab(tabId) {
+  const idx = openTabs.indexOf(tabId);
+  if (idx === -1) return;
+
+  openTabs.splice(idx, 1);
+  saveTabs();
+
+  if (tabId.startsWith('doc-')) {
+    const docId = tabId.slice(4);
+    if (window.documentModule && window.documentModule.closeTab) {
+      window.documentModule.closeTab(docId);
+    }
+  }
+
+  const activeTabId = window._fahmikunActiveTabId || currentSessionId || (hasPendingChat() ? 'new-chat' : null);
+
+  if (tabId === activeTabId) {
+    const visibleTabs = openTabs.filter(id => {
+      if (id.startsWith('doc-')) {
+        const dId = id.slice(4);
+        const doc = window.documentModule ? window.documentModule.getDoc(dId) : null;
+        return doc && doc.sessionId === currentSessionId;
+      }
+      return true;
+    });
+
+    if (visibleTabs.length > 0) {
+      const nextActiveIdx = Math.min(idx, visibleTabs.length - 1);
+      const nextActiveId = visibleTabs[nextActiveIdx];
+      window._fahmikunActiveTabId = nextActiveId;
+      if (nextActiveId.startsWith('doc-')) {
+        syncTabViews();
+      } else {
+        if (nextActiveId === 'new-chat') {
+          const sidebarNewChat = document.getElementById('sidebar-new-chat-btn');
+          if (sidebarNewChat) {
+            sidebarNewChat.click();
+          } else {
+            const brandBtn = document.getElementById('sidebar-brand-btn');
+            if (brandBtn) brandBtn.click();
+          }
+        } else {
+          selectSession(nextActiveId);
+        }
+      }
+    } else {
+      const sidebarNewChat = document.getElementById('sidebar-new-chat-btn');
+      if (sidebarNewChat) {
+        sidebarNewChat.click();
+      } else {
+        const brandBtn = document.getElementById('sidebar-brand-btn');
+        if (brandBtn) brandBtn.click();
+      }
+    }
+  } else {
+    syncTabViews();
+  }
+}
+
+export function renderTabs() {
+  let container = document.getElementById('chat-tabs-bar');
+  if (!container) {
+    const chatContainer = document.getElementById('chat-container');
+    if (!chatContainer) return;
+    container = document.createElement('div');
+    container.id = 'chat-tabs-bar';
+    container.className = 'chat-tabs-bar';
+    const chatTopBar = chatContainer.querySelector('.chat-top-bar');
+    if (chatTopBar) {
+      chatContainer.insertBefore(container, chatTopBar);
+    } else {
+      chatContainer.prepend(container);
+    }
+  }
+
+  container.innerHTML = '';
+
+  const activeTabId = window._fahmikunActiveTabId || currentSessionId || (hasPendingChat() ? 'new-chat' : null);
+
+  if (openTabs.length === 0) {
+    container.style.display = 'none';
+    return;
+  }
+  container.style.display = '';
+
+  openTabs.forEach(tabId => {
+    const isDoc = tabId.startsWith('doc-');
+    if (isDoc) {
+      const docId = tabId.slice(4);
+      const doc = window.documentModule ? window.documentModule.getDoc(docId) : null;
+      if (doc && doc.sessionId !== currentSessionId) {
+        return;
+      }
+    }
+
+    const tabEl = document.createElement('div');
+    tabEl.className = 'chat-tab';
+    if (isDoc) {
+      tabEl.classList.add('doc-tab');
+    }
+    if (tabId === activeTabId) {
+      tabEl.classList.add('active');
+    }
+    tabEl.dataset.sessionId = tabId;
+
+    if (isDoc) {
+      const docId = tabId.slice(4);
+      const doc = window.documentModule ? window.documentModule.getDoc(docId) : null;
+      const title = doc ? (doc.title || 'Untitled') : 'Untitled';
+
+      const lic = (doc && doc.language && doc.language !== 'text')
+        ? langIcon(doc.language, 12, { style: 'opacity:0.65;flex-shrink:0;color:currentColor;margin-right:4px;' })
+        : '';
+      if (lic) {
+        const iconSpan = document.createElement('span');
+        iconSpan.className = 'chat-tab-icon';
+        iconSpan.innerHTML = lic;
+        tabEl.appendChild(iconSpan);
+      } else {
+        const iconSpan = document.createElement('span');
+        iconSpan.className = 'chat-tab-icon';
+        iconSpan.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="opacity:0.65;flex-shrink:0;color:currentColor;margin-right:4px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`;
+        tabEl.appendChild(iconSpan);
+      }
+
+      const titleEl = document.createElement('span');
+      titleEl.className = 'chat-tab-title';
+      titleEl.textContent = title;
+      tabEl.appendChild(titleEl);
+    } else {
+      const titleEl = document.createElement('span');
+      titleEl.className = 'chat-tab-title';
+      if (tabId === 'new-chat') {
+        titleEl.textContent = 'New Chat';
+      } else {
+        const s = sessions.find(x => x.id === tabId);
+        titleEl.textContent = s ? s.name : 'Untitled';
+      }
+      tabEl.appendChild(titleEl);
+    }
+
+    const closeBtn = document.createElement('button');
+    closeBtn.className = 'chat-tab-close';
+    closeBtn.innerHTML = '&times;';
+    closeBtn.title = 'Close tab';
+    closeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeTab(tabId);
+    });
+    tabEl.appendChild(closeBtn);
+
+    tabEl.addEventListener('click', () => {
+      if (isDoc) {
+        window._fahmikunActiveTabId = tabId;
+        syncTabViews();
+      } else if (tabId === 'new-chat') {
+        if (activeTabId !== 'new-chat') {
+          window._fahmikunActiveTabId = 'new-chat';
+          const sidebarNewChat = document.getElementById('sidebar-new-chat-btn');
+          if (sidebarNewChat) {
+            sidebarNewChat.click();
+          } else {
+            const brandBtn = document.getElementById('sidebar-brand-btn');
+            if (brandBtn) brandBtn.click();
+          }
+        }
+      } else {
+        if (tabId !== currentSessionId) {
+          window._fahmikunActiveTabId = tabId;
+          selectSession(tabId);
+        } else {
+          window._fahmikunActiveTabId = tabId;
+          syncTabViews();
+        }
+      }
+    });
+
+    container.appendChild(tabEl);
+  });
+
+  const plusBtn = document.createElement('button');
+  plusBtn.className = 'chat-tabs-new-btn';
+  plusBtn.title = 'New Chat';
+  plusBtn.innerHTML = `
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <line x1="12" y1="5" x2="12" y2="19"></line>
+      <line x1="5" y1="12" x2="19" y2="12"></line>
+    </svg>
+  `;
+  plusBtn.addEventListener('click', () => {
+    const sidebarNewChat = document.getElementById('sidebar-new-chat-btn');
+    if (sidebarNewChat) {
+      sidebarNewChat.click();
+    } else {
+      const brandBtn = document.getElementById('sidebar-brand-btn');
+      if (brandBtn) brandBtn.click();
+    }
+  });
+  container.appendChild(plusBtn);
+
+  const activeTabEl = container.querySelector('.chat-tab.active');
+  if (activeTabEl) {
+    activeTabEl.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+  }
+}
+
 // Export all functions to window for use in main app
 const sessionModule = {
+  renderTabs,
+  syncTabViews,
+  addDocumentTab,
+  removeDocumentTabOnly,
+  setActiveTab,
   initDependencies,
   renderSessionList,
   loadSessions,

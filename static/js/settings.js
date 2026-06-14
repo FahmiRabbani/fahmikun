@@ -3219,6 +3219,7 @@ const INTG_TYPES = {
   email:   { label: 'Email',   icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>' },
   mcp:     { label: 'MCP',     icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>' },
   codex:   { label: 'Codex',   icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M22.282 9.821a5.985 5.985 0 0 0-.516-4.91 6.046 6.046 0 0 0-6.51-2.9A6.065 6.065 0 0 0 10.696.453a6.023 6.023 0 0 0-5.75 4.172 6.061 6.061 0 0 0-3.946 2.945 6.024 6.024 0 0 0 .742 7.099 5.98 5.98 0 0 0 .516 4.911 6.046 6.046 0 0 0 6.51 2.9A5.996 5.996 0 0 0 13.26 23.547a6.023 6.023 0 0 0 5.75-4.172 6.061 6.061 0 0 0 3.946-2.945 6.024 6.024 0 0 0-.674-6.609zM13.26 21.047a4.508 4.508 0 0 1-2.886-1.041l.143-.082 4.793-2.769a.777.777 0 0 0 .391-.676V10.34l2.026 1.17a.072.072 0 0 1 .039.061v5.596a4.532 4.532 0 0 1-4.506 4.48zM3.968 17.64a4.473 4.473 0 0 1-.537-3.018l.143.086 4.793 2.769a.79.79 0 0 0 .782 0l5.852-3.379v2.34a.072.072 0 0 1-.029.062l-4.845 2.796a4.532 4.532 0 0 1-6.159-1.656zM2.804 7.922a4.49 4.49 0 0 1 2.348-1.973V11.6a.778.778 0 0 0 .391.676l5.852 3.378-2.026 1.17a.072.072 0 0 1-.068 0L4.456 14.03a4.532 4.532 0 0 1-1.652-6.108zm16.423 3.823L13.375 8.367l2.026-1.17a.072.072 0 0 1 .068 0l4.845 2.796a4.525 4.525 0 0 1-.7 8.08V12.42a.778.778 0 0 0-.387-.676zm2.015-3.025l-.143-.086-4.793-2.769a.79.79 0 0 0-.782 0L9.672 9.243V6.903a.072.072 0 0 1 .029-.062l4.845-2.796a4.525 4.525 0 0 1 6.696 4.675zM8.598 12.66L6.57 11.49a.072.072 0 0 1-.039-.061V5.833a4.525 4.525 0 0 1 7.413-3.48l-.143.082-4.793 2.769a.777.777 0 0 0-.391.676l-.019 6.78zm1.1-2.379l2.607-1.505 2.607 1.505v3.01l-2.607 1.505-2.607-1.505z"/></svg>' },
+  opencode: { label: 'OpenCode', icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>' },
   claude:  { label: 'Claude',  icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M17.3041 3.541h-3.6718l6.696 16.918H24Zm-10.6082 0L0 20.459h3.7442l1.3693-3.5527h7.0052l1.3693 3.5528h3.7442L10.5363 3.5409Zm-.3712 10.2232 2.2914-5.9456 2.2914 5.9456Z"/></svg>' },
   vault:   { label: 'Vault',   icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>' },
 };
@@ -3278,6 +3279,20 @@ mkdir -p ~/.claude
 curl -fsSL -H "Authorization: Bearer $FAHMIKUN_API_TOKEN" "$FAHMIKUN_URL/api/claude/plugin.zip" -o /tmp/fahmikun-claude-skill.zip
 python3 -m zipfile -e /tmp/fahmikun-claude-skill.zip ~/.claude/
 python3 ~/.claude/skills/fahmikun/scripts/fahmikun_api.py capabilities`,
+  },
+  opencode: {
+    label: 'OpenCode Agent',
+    word: 'OpenCode',
+    namePrefix: 'opencode agent',
+    defaultName: 'OpenCode Agent',
+    pluginPath: '/api/opencode/plugin.zip',
+    setupDescription: 'Downloads the tools bundle into <code>~/.config/opencode/</code>. Sets <code>FAHMIKUN_URL</code> + <code>FAHMIKUN_API_TOKEN</code>, fetches the integration from <a href="/api/opencode/plugin.zip" style="color:var(--accent,var(--red));">this Fahmikun instance</a>. OpenCode auto-loads tools from <code>~/.config/opencode/tools/</code>.',
+    buildSetup: (origin, token) => `export FAHMIKUN_URL=${origin}
+export FAHMIKUN_API_TOKEN='${token}'
+mkdir -p ~/.config/opencode
+curl -fsSL -H "Authorization: Bearer $FAHMIKUN_API_TOKEN" "$FAHMIKUN_URL/api/opencode/plugin.zip" -o /tmp/fahmikun-opencode-integration.zip
+python3 -m zipfile -e /tmp/fahmikun-opencode-integration.zip ~/.config/opencode/
+python3 ~/.config/opencode/scripts/fahmikun_api.py capabilities`,
   },
 };
 
@@ -3357,6 +3372,7 @@ async function initUnifiedIntegrations() {
       const lowerName = (tok.name || '').toLowerCase();
       let agentType = null;
       if (lowerName.startsWith('claude agent')) agentType = 'claude';
+      else if (lowerName.startsWith('opencode agent')) agentType = 'opencode';
       else if (lowerName.startsWith('codex agent')) agentType = 'codex';
       else if (scopes.some(s => String(s || '').startsWith('todos:') || String(s || '').startsWith('email:') || String(s || '').startsWith('documents:'))) {
         // Legacy / un-prefixed scoped tokens fall back to Codex for backwards compat.
@@ -3364,7 +3380,8 @@ async function initUnifiedIntegrations() {
       }
       if (!agentType) continue;
       const detail = `${tok.token_prefix || 'token'}... - ${scopes.join(', ') || 'chat'}`;
-      items.push({ type: agentType, id: tok.id, name: tok.name || (agentType === 'claude' ? 'Claude Agent' : 'Codex Agent'), detail, enabled: true, data: tok });
+      const defaultName = agentType === 'claude' ? 'Claude Agent' : agentType === 'opencode' ? 'OpenCode Agent' : 'Codex Agent';
+      items.push({ type: agentType, id: tok.id, name: tok.name || defaultName, detail, enabled: true, data: tok });
     }
     // Vaultwarden removed as an integration option.
     return items;
@@ -3438,7 +3455,7 @@ async function initUnifiedIntegrations() {
           }
           else if (type === 'email') await fetch(`/api/email/accounts/${id}`, { method: 'DELETE', credentials: 'same-origin' });
           else if (type === 'mcp') await fetch(`/api/mcp/servers/${id}`, { method: 'DELETE', credentials: 'same-origin' });
-          else if (type === 'codex' || type === 'claude') await fetch(`/api/tokens/${id}`, { method: 'DELETE', credentials: 'same-origin' });
+          else if (type === 'codex' || type === 'claude' || type === 'opencode') await fetch(`/api/tokens/${id}`, { method: 'DELETE', credentials: 'same-origin' });
           else if (type === 'vault') await fetch('/api/vault/logout', { method: 'POST', credentials: 'same-origin' });
         } catch (_) {}
         formEl.style.display = 'none';
@@ -3457,6 +3474,7 @@ async function initUnifiedIntegrations() {
     else if (type === 'mcp') showMcpForm(editId);
     else if (type === 'codex') showAgentForm('codex', editId);
     else if (type === 'claude') showAgentForm('claude', editId);
+    else if (type === 'opencode') showAgentForm('opencode', editId);
     else if (type === 'vault') showVaultForm();
   }
 
@@ -5108,6 +5126,7 @@ async function initUnifiedIntegrations() {
         ['caldav', 'CalDAV Calendar'],
         ['claude', 'Claude Agent'],
         ['codex', 'Codex Agent'],
+        ['opencode', 'OpenCode Agent'],
         ['carddav', 'Contacts (CardDAV)'],
         ['contacts', 'Contacts Import'],
         ['email', 'Email (IMAP/SMTP)'],

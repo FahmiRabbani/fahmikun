@@ -519,6 +519,64 @@ async def build_chat_context(
         _preface_kwargs["use_rag"] = use_rag_val
     preface, rag_sources, web_sources = chat_processor.build_context_preface(**_preface_kwargs)
 
+    # ── Project context injection ─────────────────────────────────────────────
+    # If this session belongs to a project, prepend project instructions and
+    # knowledge-base files as a system message (mirrors Claude's Projects).
+    # This runs before compaction so the project context always wins priority.
+    if not incognito:
+        try:
+            _proj_id = getattr(sess, "project_id", None)
+            if not _proj_id:
+                # Also try DB row in case the in-memory session object is stale
+                from core.database import Session as _DbSess
+                _pdb = SessionLocal()
+                try:
+                    _prow = _pdb.query(_DbSess.project_id).filter(_DbSess.id == session_id).first()
+                    if _prow:
+                        _proj_id = _prow.project_id
+                finally:
+                    _pdb.close()
+            if _proj_id:
+                from core.database import Project as _Proj, ProjectFile as _PFile
+                _pdb2 = SessionLocal()
+                try:
+                    _proj = _pdb2.query(_Proj).filter(_Proj.id == _proj_id).first()
+                    if _proj:
+                        _parts = []
+                        _instr = (_proj.custom_instructions or "").strip()
+                        if _instr:
+                            _parts.append(f"<project_instructions>\n{_instr}\n</project_instructions>")
+                        _files = _pdb2.query(_PFile).filter(
+                            _PFile.project_id == _proj_id
+                        ).order_by(_PFile.created_at).all()
+                        if _files:
+                            _kb_parts = []
+                            for _f in _files:
+                                _fc = (_f.content or "").strip()
+                                if _fc:
+                                    _kb_parts.append(
+                                        f'<file name="{_f.filename}">\n{_fc[:50000]}\n</file>'
+                                    )
+                            if _kb_parts:
+                                _parts.append(
+                                    "<project_knowledge>\n"
+                                    + "\n\n".join(_kb_parts)
+                                    + "\n</project_knowledge>"
+                                )
+                        if _parts:
+                            _proj_ctx = "\n\n".join(_parts)
+                            # Insert at position 0 so it precedes everything else
+                            preface.insert(0, {"role": "system", "content": _proj_ctx})
+                            logger.debug(
+                                "[project-ctx] injected %d chars for project %s into session %s",
+                                len(_proj_ctx), _proj_id, session_id,
+                            )
+                finally:
+                    _pdb2.close()
+        except Exception as _pe:
+            logger.warning("[project-ctx] failed to inject project context: %s", _pe)
+    # ─────────────────────────────────────────────────────────────────────────
+
     # Capture used memories immediately
     used_memories = getattr(chat_processor, '_last_used_memories', [])
 

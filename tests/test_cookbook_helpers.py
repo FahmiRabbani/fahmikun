@@ -3,6 +3,9 @@ import subprocess
 import sys
 
 import pytest
+from core.platform_compat import find_bash
+
+BASH = find_bash() or "bash"
 from fastapi import HTTPException
 
 from routes.cookbook_helpers import (
@@ -137,8 +140,8 @@ def test_pip_install_fallback_chain_propagates_failure_in_venv():
         "&& echo user_attempt; }"
     )
     result = subprocess.run(
-        ["bash", "-c", script],
-        capture_output=True, text=True, timeout=10,
+        [BASH, "-c", script],
+        capture_output=True, text=True, encoding="utf-8", timeout=10,
     )
     assert "user_attempt" not in result.stdout
     assert result.returncode != 0, "Chain should propagate failure when base fails in venv"
@@ -155,8 +158,8 @@ def test_pip_install_fallback_chain_tries_user_outside_venv():
         "'"
     )
     result = subprocess.run(
-        ["bash", "-c", script],
-        capture_output=True, text=True, timeout=10,
+        [BASH, "-c", script],
+        capture_output=True, text=True, encoding="utf-8", timeout=10,
     )
     assert "user_attempt" in result.stdout, "Chain should try --user when not in venv and base fails"
 
@@ -237,13 +240,12 @@ def test_pip_install_attempt_no_bare_pipe_tail():
 def test_pip_install_attempt_failure_propagates_real_exit_code():
     """Run the generated snippet against a deliberately broken pip install
     to confirm the subshell exits with pip's non-zero status."""
-    snippet = _pip_install_attempt("python3 -m pip install __nonexistent_package_12345__")
-    if sys.platform == "win32":
-        snippet = snippet.replace("$", "\\$")
+    python_cmd = sys.executable.replace("\\", "/")
+    snippet = _pip_install_attempt(f'"{python_cmd}" -m pip install __nonexistent_package_12345__')
     result = subprocess.run(
-        ["bash", "-c", snippet],
+        [BASH, "-c", snippet],
         capture_output=True,
-        text=True,
+        text=True, encoding="utf-8",
         timeout=60,
     )
     assert result.returncode != 0, "pip install of a nonexistent package should fail"
@@ -251,13 +253,12 @@ def test_pip_install_attempt_failure_propagates_real_exit_code():
 
 def test_pip_install_attempt_success_exits_zero():
     """When pip succeeds, the subshell should exit 0."""
-    snippet = _pip_install_attempt("python3 -c 'pass'")
-    if sys.platform == "win32":
-        snippet = snippet.replace("$", "\\$")
+    python_cmd = sys.executable.replace("\\", "/")
+    snippet = _pip_install_attempt(f'"{python_cmd}" -c "pass"')
     result = subprocess.run(
-        ["bash", "-c", snippet],
+        [BASH, "-c", snippet],
         capture_output=True,
-        text=True,
+        text=True, encoding="utf-8",
         timeout=15,
     )
     assert result.returncode == 0
@@ -265,13 +266,12 @@ def test_pip_install_attempt_success_exits_zero():
 
 def test_pip_install_attempt_surfaces_stderr_on_failure():
     """On failure, the last 5 lines of pip output should appear in stdout."""
-    snippet = _pip_install_attempt("python3 -m pip install __nonexistent_package_12345__")
-    if sys.platform == "win32":
-        snippet = snippet.replace("$", "\\$")
+    python_cmd = sys.executable.replace("\\", "/")
+    snippet = _pip_install_attempt(f'"{python_cmd}" -m pip install __nonexistent_package_12345__')
     result = subprocess.run(
-        ["bash", "-c", snippet],
+        [BASH, "-c", snippet],
         capture_output=True,
-        text=True,
+        text=True, encoding="utf-8",
         timeout=60,
     )
     # pip's error message should be visible in the output (not swallowed)
@@ -496,14 +496,13 @@ def test_llama_cpp_rebuild_cmd_clears_cached_build_paths():
 def test_llama_cpp_rebuild_cmd_runs_clean_on_a_fresh_home(tmp_path):
     """The command should succeed even when neither path exists yet."""
     import os
-    from core.platform_compat import find_bash, git_bash_path
+    from core.platform_compat import git_bash_path
 
-    bash = find_bash() or "bash"
     env = dict(os.environ)
     env["HOME"] = git_bash_path(tmp_path)
     result = subprocess.run(
-        [bash, "-c", _llama_cpp_rebuild_cmd()],
-        capture_output=True, text=True, env=env, timeout=10,
+        [BASH, "-c", _llama_cpp_rebuild_cmd()],
+        capture_output=True, text=True, env=env, timeout=10, encoding="utf-8",
     )
 
     assert result.returncode == 0, result.stderr
@@ -534,6 +533,7 @@ def test_cached_model_scan_reports_plain_dir_gguf(tmp_path):
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     )
 
     by_repo = {m["repo_id"]: m for m in json.loads(proc.stdout)}

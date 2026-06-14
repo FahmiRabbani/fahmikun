@@ -57,6 +57,32 @@ def _find_npx() -> str:
             return npx_candidate
     return "npx"  # fallback, will fail with a clear error
 
+
+def _find_node_and_npx_cli():
+    """Locate node.exe and npx-cli.js on Windows to avoid launching npx.cmd
+    which spawns a cmd.exe wrapper and flashes a console window.
+    """
+    if not IS_WINDOWS:
+        return None
+
+    node_path = which_tool("node")
+    if not node_path:
+        for candidate in (r"C:\Program Files\nodejs\node.exe", r"C:\Program Files (x86)\nodejs\node.exe"):
+            if os.path.isfile(candidate):
+                node_path = candidate
+                break
+
+    if not node_path:
+        return None
+
+    node_dir = os.path.dirname(node_path)
+    npx_cli = os.path.join(node_dir, "node_modules", "npm", "bin", "npx-cli.js")
+    if os.path.isfile(npx_cli):
+        return node_path, npx_cli
+
+    return None
+
+
 # Server definitions: id -> (script path relative to project root, display name)
 #
 # bash / python / filesystem / web_search were folded into native in-process
@@ -83,6 +109,7 @@ _BUILTIN_NPX_SERVERS = {
 }
 
 # Global flag to disable MCP if there are compatibility issues
+# (e.g. setting FAHMIKUN_DISABLE_MCP=1 in environment)
 MCP_DISABLED = os.environ.get("FAHMIKUN_DISABLE_MCP", "").lower() in ("1", "true", "yes")
 
 
@@ -124,25 +151,21 @@ async def register_builtin_servers(mcp_manager):
 
     # Register NPX-based servers in the background (they take longer to start)
     npx_path = _find_npx()
-    logger.info(f"NPX binary resolved to: {npx_path}")
+    node_npx = _find_node_and_npx_cli()
+    if node_npx:
+        command_path, prefix_args = node_npx
+        logger.info(f"NPX resolved to direct Node execution: {command_path} {prefix_args[0]}")
+    else:
+        command_path = npx_path
+        prefix_args = []
+        logger.info(f"NPX binary resolved to: {npx_path}")
 
     async def _start_npx_servers():
         await asyncio.sleep(3)  # let Python servers finish first
         for server_id, cfg in _BUILTIN_NPX_SERVERS.items():
-            # Skip the server if its npx package isn't cached. Without this
-            # check, npx would try to download/install the package on first
-            # use, which can take minutes (or hang) on fresh installs without
-            # Playwright system deps. Wrapping that in asyncio.wait_for to
-            # bound the wait sounds reasonable, but mcp.client.stdio uses an
-            # internal anyio task group that can't survive the resulting
-            # cross-task cancellation: it raises "Attempted to exit cancel
-            # scope in a different task than it was entered in" in a sibling
-            # task, which cascades cancellations into the rest of the event
-            # loop and downs the app. Detecting installed-state up-front lets
-            # us bail with a useful warning before we ever touch stdio_client.
             args = cfg["args"]
             pkg_spec = _npx_package_from_args(args)
-            if pkg_spec and not await _is_npx_package_cached(npx_path, pkg_spec):
+            if pkg_spec and not await _is_npx_package_cached(command_path, prefix_args, pkg_spec):
                 logger.warning(
                     f"{cfg['name']} is not available.\n"
                     f"  Reason: npm package {pkg_spec!r} is not installed in the npx cache.\n"
@@ -154,14 +177,14 @@ async def register_builtin_servers(mcp_manager):
                 )
                 continue
 
-            logger.info(f"Starting NPX server: {cfg['name']} ({npx_path} {' '.join(args)})")
+            logger.info(f"Starting NPX server: {cfg['name']} ({command_path} {' '.join(prefix_args + args)})")
             try:
                 ok = await mcp_manager.connect_server(
                     server_id=server_id,
                     name=cfg["name"],
                     transport="stdio",
-                    command=npx_path,
-                    args=args,
+                    command=command_path,
+                    args=prefix_args + args,
                 )
                 if ok:
                     logger.info(f"Built-in NPX server registered: {cfg['name']}")
@@ -177,9 +200,7 @@ async def register_builtin_servers(mcp_manager):
 
 def _npx_package_from_args(args):
     """Pick the package spec out of an npx args list shaped like
-    ['-y', '<package@version>', ...flags]. Returns None if the
-    convention doesn't match (we then skip the cache check and just
-    try the connect)."""
+    ['-y', '<package@version>', ...flags]."""
     if not args:
         return None
     if "-y" in args:
@@ -193,7 +214,7 @@ def _npx_package_from_args(args):
     return None
 
 
-async def _is_npx_package_cached(npx_path, package_spec, timeout_s=5):
+async def _is_npx_package_cached(command, prefix_args, package_spec, timeout_s=5):
     """Probe whether an npx package is already in the local cache.
 
     Runs `npx --no-install <pkg> --version`. --no-install tells npx to
@@ -202,11 +223,17 @@ async def _is_npx_package_cached(npx_path, package_spec, timeout_s=5):
     Anything else (non-zero exit, empty stdout, timeout, missing npx,
     network error) means we should skip the server.
     """
+    kwargs = {}
+    if IS_WINDOWS:
+        import subprocess
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+
     try:
         proc = await asyncio.create_subprocess_exec(
-            npx_path, "--no-install", package_spec, "--version",
+            command, *(prefix_args + ["--no-install", package_spec, "--version"]),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            **kwargs
         )
     except (OSError, ValueError):
         return False

@@ -128,6 +128,7 @@ class Session(TimestampMixin, Base):
     total_output_tokens = Column(Integer, default=0)
     mode = Column(String, nullable=True)  # 'agent', 'chat', or 'research'
     crew_member_id = Column(String, nullable=True)  # links to crew_members.id
+    project_id = Column(String, ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True)  # links to projects.id
 
     # Relationship to chat messages
     messages = relationship("ChatMessage", back_populates="session", cascade="all, delete-orphan")
@@ -658,6 +659,46 @@ class Memory(Base):
         Index('ix_memories_lookup', 'category', 'timestamp'),  # Composite for category-based queries
         Index('ix_memories_session', 'session_id', 'timestamp'),  # Composite for session-based queries
     )
+
+
+class Project(TimestampMixin, Base):
+    """A workspace project — groups chat sessions with shared instructions and knowledge."""
+    __tablename__ = "projects"
+
+    id                  = Column(String, primary_key=True, index=True)
+    owner               = Column(String, nullable=True, index=True)
+    name                = Column(String, nullable=False, default="New Project")
+    description         = Column(Text, nullable=True, default="")
+    emoji               = Column(String, nullable=True, default="📁")   # project icon
+    color               = Column(String, nullable=True, default=None)   # accent hex e.g. "#e06c75"
+    custom_instructions = Column(Text, nullable=True, default="")       # injected as system prompt per-chat
+    is_archived         = Column(Boolean, default=False)
+    sort_order          = Column(Integer, default=0)
+
+    __table_args__ = (
+        Index('ix_projects_owner_archived', 'owner', 'is_archived'),
+    )
+
+
+class ProjectFile(TimestampMixin, Base):
+    """A file uploaded to a project's knowledge base."""
+    __tablename__ = "project_files"
+
+    id          = Column(String, primary_key=True, index=True)
+    project_id  = Column(String, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    owner       = Column(String, nullable=True, index=True)
+    filename    = Column(String, nullable=False)          # original filename
+    content     = Column(Text, nullable=False, default="") # extracted text content
+    file_size   = Column(Integer, nullable=True)           # bytes
+    mime_type   = Column(String, nullable=True)
+    char_count  = Column(Integer, nullable=True)
+
+    project = relationship("Project", backref=backref("files", cascade="all, delete-orphan"))
+
+    __table_args__ = (
+        Index('ix_project_files_project', 'project_id'),
+    )
+
 
 def _migrate_add_last_message_at_column():
     """Add last_message_at to sessions + backfill from the latest message
@@ -1631,6 +1672,62 @@ def init_db():
     _migrate_encrypt_email_passwords()
     _migrate_encrypt_signatures()
     _migrate_encrypt_endpoint_keys()
+    _migrate_add_projects()
+
+
+
+def _migrate_add_projects():
+    """Create projects + project_files tables and add project_id to sessions. Idempotent."""
+    import sqlite3
+    db_path = DATABASE_URL.replace("sqlite:///", "")
+    if not os.path.exists(db_path):
+        return
+    try:
+        conn = sqlite3.connect(db_path)
+        # Create projects table
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS projects (
+                id TEXT PRIMARY KEY,
+                owner TEXT,
+                name TEXT NOT NULL DEFAULT 'New Project',
+                description TEXT DEFAULT '',
+                emoji TEXT DEFAULT '📁',
+                color TEXT,
+                custom_instructions TEXT DEFAULT '',
+                is_archived BOOLEAN DEFAULT 0,
+                sort_order INTEGER DEFAULT 0,
+                created_at DATETIME,
+                updated_at DATETIME
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS ix_projects_owner_archived ON projects(owner, is_archived)")
+        # Create project_files table
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS project_files (
+                id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+                owner TEXT,
+                filename TEXT NOT NULL,
+                content TEXT DEFAULT '',
+                file_size INTEGER,
+                mime_type TEXT,
+                char_count INTEGER,
+                created_at DATETIME,
+                updated_at DATETIME
+            )
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS ix_project_files_project ON project_files(project_id)")
+        # Add project_id to sessions
+        cursor = conn.execute("PRAGMA table_info(sessions)")
+        columns = [row[1] for row in cursor.fetchall()]
+        if "project_id" not in columns:
+            conn.execute("ALTER TABLE sessions ADD COLUMN project_id TEXT REFERENCES projects(id) ON DELETE SET NULL")
+            conn.execute("CREATE INDEX IF NOT EXISTS ix_sessions_project_id ON sessions(project_id)")
+        conn.commit()
+        conn.close()
+        logging.getLogger(__name__).info("Migrated: created projects + project_files tables, added project_id to sessions")
+    except Exception as e:
+        logging.getLogger(__name__).warning(f"projects migration failed: {e}")
 
 
 def _migrate_chat_messages_fts():

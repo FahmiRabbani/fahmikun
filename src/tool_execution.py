@@ -168,8 +168,9 @@ def _is_sensitive_path(resolved: str) -> bool:
     """Return True if *resolved* falls under a sensitive directory or
     matches a sensitive filename — regardless of what root it sits under.
     """
-    parts = resolved.split(os.sep)
-    filenames: set[str] = {parts[-1]} if parts else set()
+    p = pathlib.Path(resolved)
+    parts = p.parts
+    filenames: set[str] = {p.name} if p.name else set()
 
     # Check if any path component is a sensitive directory.
     for part in parts:
@@ -208,6 +209,9 @@ def _tool_path_roots() -> list[str]:
     tmpdir = os.environ.get("TMPDIR")
     if tmpdir:
         roots.append(tmpdir)
+
+    import tempfile
+    roots.append(tempfile.gettempdir())
 
     # Opt-in extra roots from settings.
     try:

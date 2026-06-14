@@ -53,15 +53,18 @@ def _make_vectorrag(rows):
 
 
 def test_vectorrag_remove_is_path_bounded():
+    def p(path):
+        return os.path.abspath(path) if path.startswith("/") else path
+
     rows = [
-        ("a", {"source": "/a/docs/f1.md"}),
-        ("b", {"source": "/a/docs/sub/f2.md"}),   # nested -> must be removed
-        ("c", {"source": "/a/docs2/f3.md"}),       # sibling prefix -> must survive
-        ("d", {"source": "/a/docs_personal/f4.md"}),  # sibling prefix -> must survive
+        ("a", {"source": p("/a/docs/f1.md")}),
+        ("b", {"source": p("/a/docs/sub/f2.md")}),   # nested -> must be removed
+        ("c", {"source": p("/a/docs2/f3.md")}),       # sibling prefix -> must survive
+        ("d", {"source": p("/a/docs_personal/f4.md")}),  # sibling prefix -> must survive
         ("e", {"filename": "no-source.md"}),       # sourceless dict -> must not crash/survive
     ]
     rag = _make_vectorrag(rows)
-    res = rag.remove_directory("/a/docs")
+    res = rag.remove_directory(p("/a/docs"))
     assert res["success"] is True
     assert res["removed_count"] == 2
     remaining = set(rag._collection.get()["ids"])
@@ -69,8 +72,11 @@ def test_vectorrag_remove_is_path_bounded():
 
 
 def test_vectorrag_remove_no_match_is_noop():
-    rag = _make_vectorrag([("a", {"source": "/a/docs/f1.md"})])
-    res = rag.remove_directory("/nowhere")
+    def p(path):
+        return os.path.abspath(path) if path.startswith("/") else path
+
+    rag = _make_vectorrag([("a", {"source": p("/a/docs/f1.md")})])
+    res = rag.remove_directory(p("/nowhere"))
     assert res["success"] is True
     assert res["removed_count"] == 0
     assert set(rag._collection.get()["ids"]) == {"a"}

@@ -262,7 +262,8 @@ def setup_session_routes(session_manager: SessionManager, config: dict, webhook_
             last_msg_map = {}
             mode_map = {}
             msg_count_map = {}
-            rows = db.query(DbSession.id, DbSession.folder, DbSession.total_input_tokens, DbSession.total_output_tokens, DbSession.is_important, DbSession.created_at, DbSession.updated_at, DbSession.last_message_at, DbSession.mode, DbSession.message_count).filter(DbSession.archived == False).all()
+            project_map = {}
+            rows = db.query(DbSession.id, DbSession.folder, DbSession.total_input_tokens, DbSession.total_output_tokens, DbSession.is_important, DbSession.created_at, DbSession.updated_at, DbSession.last_message_at, DbSession.mode, DbSession.message_count, DbSession.project_id).filter(DbSession.archived == False).all()
             for row in rows:
                 folder_map[row.id] = row.folder
                 token_map[row.id] = (row.total_input_tokens or 0) + (row.total_output_tokens or 0)
@@ -278,6 +279,7 @@ def setup_session_routes(session_manager: SessionManager, config: dict, webhook_
                 )
                 mode_map[row.id] = row.mode
                 msg_count_map[row.id] = row.message_count or 0
+                project_map[row.id] = row.project_id if hasattr(row, 'project_id') else None
             # Sessions with active documents that have content
             from sqlalchemy import func
             doc_session_ids = set(
@@ -306,7 +308,8 @@ def setup_session_routes(session_manager: SessionManager, config: dict, webhook_
                      "has_documents": s.id in doc_session_ids,
                      "has_images": s.id in img_session_ids,
                      "mode": mode_map.get(s.id),
-                     "message_count": msg_count_map.get(s.id, 0)}
+                     "message_count": msg_count_map.get(s.id, 0),
+                     "project_id": project_map.get(s.id)}
                     for s in user_sessions.values()
                     if not s.archived
                     and (s.name or "").strip() not in ("Nobody", "Incognito")
@@ -324,6 +327,7 @@ def setup_session_routes(session_manager: SessionManager, config: dict, webhook_
         skip_validation: str = Form(None),
         api_key: str = Form(""),
         endpoint_id: str = Form(""),
+        project_id: str = Form(None),
     ):
         skip_val = str(skip_validation).lower() == "true"
         user = get_current_user(request)
@@ -428,6 +432,19 @@ def setup_session_routes(session_manager: SessionManager, config: dict, webhook_
         # Fire event for automation tasks
         from src.event_bus import fire_event
         fire_event("session_created", user)
+        # Link session to project if specified
+        if project_id and project_id.strip():
+            _pid = project_id.strip()
+            _pdb = SessionLocal()
+            try:
+                _ps = _pdb.query(DbSession).filter(DbSession.id == sid).first()
+                if _ps:
+                    _ps.project_id = _pid
+                    _pdb.commit()
+            except Exception:
+                _pdb.rollback()
+            finally:
+                _pdb.close()
         return SessionResponse(
             id=sid,
             name=session.name,

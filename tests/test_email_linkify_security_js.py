@@ -18,7 +18,7 @@ def _run(js: str) -> str:
         ["node", "--input-type=module"],
         input=js,
         capture_output=True,
-        text=True,
+        text=True, encoding="utf-8",
         cwd=str(_REPO),
         timeout=30,
     )
@@ -45,7 +45,7 @@ def test_plain_text_linkify_escapes_href_attribute_without_double_escaping():
             }};
           }}
         }};
-        const {{ _escLinkify }} = await import('{_HELPER.as_posix()}');
+        const {{ _escLinkify }} = await import('./{_HELPER.relative_to(_REPO).as_posix()}');
         const out = _escLinkify('See https://example.test/path?a=1&b=2 and www.example.test/a`b');
         console.log(JSON.stringify(out));
         """
@@ -64,7 +64,7 @@ def test_email_url_scheme_checks_strip_embedded_controls():
         f"""
         import fs from 'node:fs';
 
-        let source = fs.readFileSync('{_HELPER.as_posix()}', 'utf8');
+        let source = fs.readFileSync('./{_HELPER.relative_to(_REPO).as_posix()}', 'utf8');
         source = source
           .replace('function _compactUrlSchemeValue', 'export function _compactUrlSchemeValue')
           .replace('function _isDangerousUrl', 'export function _isDangerousUrl')

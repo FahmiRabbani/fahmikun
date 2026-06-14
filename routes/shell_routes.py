@@ -356,11 +356,56 @@ TMUX_LOG_DIR = Path(tempfile.gettempdir()) / "fahmikun-tmux"
 PTY_UNSUPPORTED_ERROR = "pty_unsupported"
 
 
+def _git_bash_to_win_path(path: str | None) -> str | None:
+    """Convert a Git Bash Unix-style path (/c/foo) to a Windows path (C:\\foo).
+
+    IMPORTANT: bare drive roots (/c, /d) must produce C:\\ / D:\\ (with trailing
+    backslash) NOT C: / D:.  On Windows, 'D:' means the *current directory on
+    drive D* (which may be D:\\SomeOldDir), while 'D:\\' unambiguously means the
+    root of D.  Using the bare form causes every subsequent subprocess to start
+    in the wrong directory.
+    """
+    if not path:
+        return path
+    # Matches /c/path/to/dir or /d/path/to/dir (or bare /d)
+    match = re.match(r"^/([a-zA-Z])(/.*)?$", path)
+    if match:
+        drive = match.group(1).upper()
+        rest = match.group(2) or ""
+        # Replace forward slashes with backslashes
+        win_rest = rest.replace('/', '\\')
+        win_path = f"{drive}:{win_rest}"
+        # Drive root: /d → "D:" → must be "D:\" to avoid referring to the
+        # drive's last-used directory instead of its root.
+        if win_path.endswith(':'):
+            win_path += '\\'
+        return win_path
+    return path
+
+
+def _win_path_to_git_bash(path: str | None) -> str | None:
+    """Convert a Windows path (C:\\foo\\bar) to a Git Bash Unix-style path (/c/foo/bar)."""
+    if not path:
+        return path
+    # Matches C:\path or C:/path (drive letter followed by colon)
+    match = re.match(r"^([a-zA-Z]):[/\\](.*)", path)
+    if match:
+        drive = match.group(1).lower()
+        rest = match.group(2).replace('\\', '/')
+        return f"/{drive}/{rest}" if rest else f"/{drive}/"
+    # Also handle bare drive C: → /c/
+    match2 = re.match(r"^([a-zA-Z]):$", path)
+    if match2:
+        return f"/{match2.group(1).lower()}/"
+    return path
+
+
 class ShellExecRequest(BaseModel):
     command: str
     timeout: int | None = None  # optional override; 0 = no timeout (run until client disconnects)
     use_pty: bool = False       # use pseudo-TTY (for progress bars)
     use_tmux: bool = False      # run in tmux session (survives browser disconnect)
+    cwd: str | None = None      # current working directory
 
 
 async def _create_shell(command: str, **kwargs):
@@ -787,6 +832,17 @@ def setup_shell_routes() -> APIRouter:
             len(cmd),
         )
 
+        cwd_dir = None
+        if req.cwd:
+            if IS_WINDOWS:
+                cwd_dir = _git_bash_to_win_path(req.cwd)
+            else:
+                cwd_dir = req.cwd
+            if cwd_dir and not os.path.isdir(cwd_dir):
+                cwd_dir = None
+        if not cwd_dir:
+            cwd_dir = str(Path.home())
+
         if use_tmux:
             # tmux is POSIX-only; Windows uses a detached-process + logfile tail
             # that preserves the "survives disconnect" behaviour.
@@ -805,24 +861,75 @@ def setup_shell_routes() -> APIRouter:
             proc = None
             reader_tasks = []
             try:
+                import uuid
+                pwd_token = f"___PWD_{uuid.uuid4().hex[:8]}___"
+                cmd_to_run = cmd
+                cmd_trim = cmd.strip()
+                if IS_WINDOWS:
+                    if cmd_trim.startswith("powershell"):
+                        cmd_to_run = f"{cmd}\necho \"{pwd_token}$((Get-Location).Path)\""
+                    elif cmd_trim.startswith("cmd "):
+                        cmd_to_run = f"{cmd}\necho {pwd_token}%CD%"
+                    else:
+                        # Bash — rewrite any Windows-style paths in `cd` commands to
+                        # Unix format so bash can handle them (e.g. `cd D:\Projects`
+                        # → `cd /d/Projects`). This only rewrites the `cd` argument;
+                        # all other commands pass through verbatim.
+                        rewritten_cmd = cmd
+                        cd_match = re.match(r'^(cd\s+)([A-Za-z]:[/\\].*)$|^(cd\s+)([A-Za-z]:)$', cmd_trim, re.IGNORECASE)
+                        if cd_match:
+                            win_target = (cd_match.group(2) or cd_match.group(4)).strip()
+                            unix_target = _win_path_to_git_bash(win_target)
+                            if unix_target:
+                                rewritten_cmd = f"cd {unix_target}"
+                        cmd_to_run = f"{rewritten_cmd}\nprintf '%s\\n' \"{pwd_token}$(pwd)\""
+                else:
+                    cmd_to_run = f"{cmd}\nprintf '%s\\n' \"{pwd_token}$(pwd)\""
+
+                # Emit the confirmed starting cwd immediately so the frontend
+                # prompt is always correct, even if the pwd_token echo below fails.
+                yield f"data: {json.dumps({'cwd': cwd_dir})}\n\n"
+
                 proc = await _create_shell(
-                    cmd,
+                    cmd_to_run,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
-                    cwd=str(Path.home()),
+                    cwd=cwd_dir,
                 )
 
                 q: asyncio.Queue = asyncio.Queue()
 
                 async def _reader(stream, name):
-                    """Read chunks, split on \\n or \\r for progress bar support."""
+                    """Read chunks, split on \n or \r for progress bar support."""
+
+                    def _process_line(raw_line: str):
+                        """Classify a decoded line as either a cwd update or normal output."""
+                        if raw_line.startswith(pwd_token):
+                            new_cwd = raw_line[len(pwd_token):].strip()
+                            # On Windows, bash returns Unix-style paths (/d/Fahmikun).
+                            # Convert to Windows format so the frontend can display
+                            # and round-trip the path correctly.
+                            if IS_WINDOWS:
+                                new_cwd = _git_bash_to_win_path(new_cwd) or new_cwd
+                            return "cwd", new_cwd
+                        return name, raw_line
+
                     try:
                         buf = b""
                         while True:
                             chunk = await stream.read(4096)
                             if not chunk:
+                                # EOF — flush the remaining incomplete line (if any).
+                                # There may be multiple lines in buf if the last chunk
+                                # arrived without being processed (e.g. very short output).
+                                # Split properly so the pwd_token is never missed.
                                 if buf:
-                                    await q.put((name, buf.decode(errors="replace").rstrip("\r\n")))
+                                    remainder = buf.decode(errors="replace")
+                                    for raw_line in remainder.splitlines():
+                                        raw_line = raw_line.rstrip("\r")
+                                        if raw_line:
+                                            kind, val = _process_line(raw_line)
+                                            await q.put((kind, val))
                                 break
                             buf += chunk
                             while True:
@@ -832,7 +939,8 @@ def setup_shell_routes() -> APIRouter:
                                 line = buf[:idx].decode(errors="replace")
                                 buf = buf[idx + sep_len:]
                                 if line:
-                                    await q.put((name, line))
+                                    kind, val = _process_line(line)
+                                    await q.put((kind, val))
                     finally:
                         await q.put((name, None))
 
@@ -865,7 +973,10 @@ def setup_shell_routes() -> APIRouter:
                     if text is None:
                         finished += 1
                         continue
-                    yield f"data: {json.dumps({'stream': name, 'data': text})}\n\n"
+                    if name == "cwd":
+                        yield f"data: {json.dumps({'cwd': text})}\n\n"
+                    else:
+                        yield f"data: {json.dumps({'stream': name, 'data': text})}\n\n"
 
                 await proc.wait()
                 yield f"data: {json.dumps({'exit_code': proc.returncode})}\n\n"
@@ -927,6 +1038,7 @@ def setup_shell_routes() -> APIRouter:
             {"name": "realesrgan", "pip": "realesrgan", "desc": "AI denoise + upscale (Real-ESRGAN). Used by editor's Denoise and Upscale tools.", "category": "Image", "target": "local"},
             # ── Tools ──
             {"name": "playwright", "pip": "playwright", "desc": "Browser automation for web tools", "category": "Tools", "target": "local"},
+            {"name": "opencode", "pip": "", "desc": "Terminal-first AI coding agent (install: npm install -g opencode-ai)", "category": "Tools", "target": "local", "kind": "system", "install_hint": "Run: npm install -g opencode-ai"},
         ]
         # Remote check: for remote-target packages, probe the selected server's
         # venv over SSH so a remote `pip install` actually reflects here.

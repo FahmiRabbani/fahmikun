@@ -26,6 +26,7 @@ import tasksModule from './js/tasks.js';
 import calendarModule from './js/calendar.js';
 import notesModule from './js/notes.js';
 import adminModule from './js/admin.js';
+import terminalModule from './js/terminal.js';
 import settingsModule from './js/settings.js';
 // Eagerly bind unified minimize/restore behavior across all tool modals.
 import './js/modalManager.js';
@@ -920,6 +921,24 @@ function initializeEventListeners() {
   if (notesModule && notesModule.refreshDueBadge) {
     notesModule.refreshDueBadge();
     setInterval(() => notesModule.refreshDueBadge(), 5 * 60 * 1000);
+  }
+
+  // Terminal tool button
+  const toolTerminalBtn = el('tool-terminal-btn');
+  if (toolTerminalBtn) {
+    toolTerminalBtn.addEventListener('click', () => {
+      if (terminalModule) {
+        terminalModule.toggleTerminal();
+      }
+    });
+  }
+  const railTerminal = el('rail-terminal');
+  if (railTerminal) {
+    railTerminal.addEventListener('click', () => {
+      if (terminalModule) {
+        terminalModule.toggleTerminal();
+      }
+    });
   }
 
   // URL-based panel routing — bookmark /calendar, /notes, /cookbook etc
@@ -3472,6 +3491,11 @@ function startFahmikunApp() {
   // Initialize search chat module
   if (searchChatModule) {
     searchChatModule.init(API_BASE);
+  }
+
+  // Initialize Projects module (Claude-style workspaces)
+  if (typeof Projects !== 'undefined' && Projects.load) {
+    Projects.load().catch(e => console.warn('[Projects] load failed:', e));
   }
 
   // Search buttons — icon rail + sidebar

@@ -277,6 +277,15 @@ if AUTH_ENABLED:
                     return await call_next(request)
             except Exception:
                 pass
+            # Prioritize session cookie auth if a valid token is present, even on loopback
+            # with LOCALHOST_BYPASS=true. This avoids treating logged-in users as anonymous
+            # (which causes downstream 401s and redirect loops).
+            token = request.cookies.get(SESSION_COOKIE)
+            if token and auth_manager.validate_token(token):
+                request.state.current_user = auth_manager.get_username_for_token(token)
+                request.state.api_token = False
+                return await call_next(request)
+
             # Allow DIRECT localhost requests (internal service calls from
             # heartbeats etc.). Tunnel/proxy-forwarded requests are excluded by
             # _is_trusted_loopback so LOCALHOST_BYPASS can't be abused over a
@@ -523,6 +532,7 @@ app.include_router(setup_emoji_routes())
 from routes.workspace_routes import setup_workspace_routes
 app.include_router(setup_workspace_routes())
 
+
 # Sessions
 from routes.session_routes import setup_session_routes
 session_config = {"REQUEST_TIMEOUT": REQUEST_TIMEOUT, "OPENAI_API_KEY": OPENAI_API_KEY, "SESSIONS_FILE": SESSIONS_FILE}
@@ -637,6 +647,10 @@ app.include_router(calendar_router)
 from routes.shell_routes import setup_shell_routes
 app.include_router(setup_shell_routes())
 
+# PTY (embedded terminal websocket)
+from routes.pty_routes import setup_pty_routes
+app.include_router(setup_pty_routes())
+
 # Cookbook (model download/serve/cache, cookbook state sync)
 from routes.cookbook_routes import setup_cookbook_routes
 app.include_router(setup_cookbook_routes())
@@ -702,7 +716,7 @@ app.include_router(email_router)
 # Codex sessions can only touch the data the user explicitly allowed. Mounted
 # AFTER email so the codex_routes can borrow the email router for shared
 # search/threading helpers.
-from routes.codex_routes import setup_codex_routes, setup_claude_routes
+from routes.codex_routes import setup_codex_routes, setup_claude_routes, setup_opencode_routes
 app.include_router(setup_codex_routes(
     email_router=email_router,
     memory_router=memory_router,
@@ -710,6 +724,7 @@ app.include_router(setup_codex_routes(
     document_router=document_router,
 ))
 app.include_router(setup_claude_routes())
+app.include_router(setup_opencode_routes())
 
 from routes.vault_routes import setup_vault_routes
 app.include_router(setup_vault_routes())
@@ -720,6 +735,11 @@ app.include_router(setup_contacts_routes())
 
 from companion import setup_companion_routes
 app.include_router(setup_companion_routes())
+
+# Projects (Claude-style persistent workspaces with knowledge base)
+from routes.project_routes import router as project_router
+app.include_router(project_router)
+logger.info("Project routes initialized")
 
 # ========= ROUTES (kept in app.py) =========
 
@@ -785,6 +805,21 @@ async def serve_backgrounds(request: Request):
 @app.get("/login")
 async def serve_login(request: Request):
     return _serve_html_with_nonce(request, abs_join(BASE_DIR, "static/login.html"))
+
+@app.get("/favicon.ico", include_in_schema=False)
+async def serve_favicon():
+    favicon_path = abs_join(BASE_DIR, "static/icon-192.png")
+    if os.path.exists(favicon_path):
+        return FileResponse(favicon_path, media_type="image/png")
+    raise HTTPException(404, "Favicon not found")
+
+@app.get("/manifest.json", include_in_schema=False)
+async def serve_manifest():
+    manifest_path = abs_join(BASE_DIR, "static/manifest.json")
+    if os.path.exists(manifest_path):
+        return FileResponse(manifest_path, media_type="application/json")
+    raise HTTPException(404, "Manifest not found")
+
 
 @app.get("/api/version")
 async def get_version():

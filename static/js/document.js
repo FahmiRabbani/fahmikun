@@ -254,173 +254,9 @@ import * as Modals from './modalManager.js';
   }
 
   function renderTabs() {
-    if (_isEditingTabTitle) return;  // Don't rebuild while editing a title
-    const tabBar = document.getElementById('doc-tab-bar');
-    if (!tabBar) return;
-
-    // Build tab HTML with scroll arrows
-    // When doc panel is on right (default), + goes on far left; on left, + goes inside scroll area
-    const paneEl = document.querySelector('.doc-editor-pane');
-    const isDocLeft = paneEl && paneEl.classList.contains('doc-left');
-    let html = '';
-    html += '<button class="doc-tab-arrow doc-tab-arrow-left" id="doc-tab-left" title="Scroll left">&#x2039;</button>';
-    html += '<div class="doc-tab-scroll" id="doc-tab-scroll">';
-    const curSession = sessionModule?.getCurrentSessionId() || '';
-    let _anyTab = false;
-    for (const [id, doc] of docs) {
-      // Only show tabs for the current session
-      if (doc.sessionId && curSession && doc.sessionId !== curSession) continue;
-      _anyTab = true;
-      const isActive = id === activeDocId;
-      const title = doc.title || 'Untitled';
-      const shortTitle = title.length > 24 ? title.slice(0, 22) + '...' : title;
-      const menuBtn = `<button class="doc-tab-menu-btn" data-doc-id="${id}" title="Document actions"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2.5"/><circle cx="12" cy="12" r="2.5"/><circle cx="12" cy="19" r="2.5"/></svg></button>`;
-      const ver = doc.version || doc.version_count || 1;
-      const verChip = `<span class="doc-tab-version" data-doc-id="${id}" title="Version history">v${ver}</span>`;
-      // Language icon before the title — same family as the meta-line / picker
-      // icons. Hidden via :empty CSS when the doc has no useful language.
-      const lic = (doc.language && doc.language !== 'text')
-        ? langIcon(doc.language, 12, { style: 'opacity:0.65;flex-shrink:0;color:currentColor;margin-right:4px;' })
-        : '';
-      const langChip = `<span class="doc-tab-lang">${lic}</span>`;
-      html += `<div class="doc-tab${isActive ? ' active' : ''}" draggable="true" data-doc-id="${id}" title="${title}">
-        ${verChip}${langChip}<span class="doc-tab-title">${shortTitle}</span>
-        <button class="doc-tab-close" data-doc-id="${id}" title="Unlink from chat (kept in the Library)">&times;</button>
-      </div>`;
+    if (sessionModule && sessionModule.renderTabs) {
+      sessionModule.renderTabs();
     }
-    // Empty state (panel open, no doc yet): show a ghost "Untitled" tab so it's
-    // obvious you're in a fresh document rather than staring at a blank pane.
-    if (!_anyTab && isOpen && !activeDocId) {
-      html += `<div class="doc-tab active doc-tab-ghost" title="New document — start typing"><span class="doc-tab-title">Untitled</span></div>`;
-    }
-    html += `<button class="doc-tab-new" id="doc-tab-new-btn" title="New document"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>`;
-    html += '</div>';
-    html += '<button class="doc-tab-arrow doc-tab-arrow-right" id="doc-tab-right" title="Scroll right">&#x203A;</button>';
-    tabBar.innerHTML = html;
-
-    // Wire scroll arrows
-    const scrollArea = document.getElementById('doc-tab-scroll');
-    const leftBtn = document.getElementById('doc-tab-left');
-    const rightBtn = document.getElementById('doc-tab-right');
-    if (scrollArea && leftBtn && rightBtn) {
-      leftBtn.addEventListener('click', () => scrollArea.scrollBy({ left: -120, behavior: 'smooth' }));
-      rightBtn.addEventListener('click', () => scrollArea.scrollBy({ left: 120, behavior: 'smooth' }));
-      updateArrowVisibility(scrollArea, leftBtn, rightBtn);
-      scrollArea.addEventListener('scroll', () => updateArrowVisibility(scrollArea, leftBtn, rightBtn));
-    }
-
-    // Mobile: the tab bar doubles as a drag zone — swipe down to dismiss.
-    if (!tabBar._swipeWired) { tabBar._swipeWired = true; _wireSwipeDismiss(tabBar); }
-
-    // Bring the clicked tab fully into view — the scroll area has an 18px
-    // fade-mask at each edge plus the < / > arrow buttons; without this, the
-    // rightmost tab stays partially under the fade so the user can't see its
-    // close button or version chip.
-    const _scrollTabIntoView = (tab, behavior = 'smooth') => {
-      const sa = document.getElementById('doc-tab-scroll');
-      if (!sa || !tab) return;
-      const EDGE_PAD = 30;
-      const tabLeft = tab.offsetLeft;
-      const tabRight = tabLeft + tab.offsetWidth;
-      const visLeft = sa.scrollLeft + EDGE_PAD;
-      const visRight = sa.scrollLeft + sa.clientWidth - EDGE_PAD;
-      if (tabRight > visRight) {
-        sa.scrollTo({ left: sa.scrollLeft + tabRight - visRight, behavior });
-      } else if (tabLeft < visLeft) {
-        sa.scrollTo({ left: Math.max(0, sa.scrollLeft + tabLeft - visLeft), behavior });
-      }
-    };
-    // Wire tab clicks (delayed to allow dblclick on title)
-    let _tabClickTimer = null;
-    tabBar.querySelectorAll('.doc-tab').forEach(tab => {
-      tab.addEventListener('click', (e) => {
-        // Check if click was on or inside the close/play button
-        if (e.target.closest('.doc-tab-close') || e.target.closest('.doc-tab-play') || e.target.closest('.doc-tab-menu-btn') || e.target.closest('.doc-tab-version')) return;
-        if (_isEditingTabTitle) return;
-        // If clicking the title span, delay to allow dblclick
-        if (e.target.classList.contains('doc-tab-title')) {
-          clearTimeout(_tabClickTimer);
-          _tabClickTimer = setTimeout(() => { switchToDoc(tab.dataset.docId); _scrollTabIntoView(tab); }, 250);
-        } else {
-          switchToDoc(tab.dataset.docId);
-          _scrollTabIntoView(tab);
-        }
-      });
-      tab.addEventListener('dblclick', (e) => {
-        clearTimeout(_tabClickTimer);
-        const titleSpan = tab.querySelector('.doc-tab-title');
-        if (!titleSpan) return;
-        e.stopPropagation();
-        const docId = tab.dataset.docId;
-        const doc = docs.get(docId);
-        if (!doc) return;
-        startTitleEdit(titleSpan, docId, doc);
-      });
-    });
-
-    // Wire close buttons — use delegation from tab bar for reliability
-    // Remove previous handler to prevent accumulation across renderTabs calls
-    if (tabBar._closeHandler) tabBar.removeEventListener('click', tabBar._closeHandler);
-    tabBar._closeHandler = (e) => {
-      const verBtn = e.target.closest('.doc-tab-version');
-      if (verBtn) {
-        e.stopPropagation();
-        const docId = verBtn.dataset.docId;
-        if (docId) { if (docId !== activeDocId) switchToDoc(docId); toggleVersionHistory(); }
-        return;
-      }
-      const playBtn = e.target.closest('.doc-tab-play');
-      if (playBtn) {
-        e.stopPropagation();
-        const docId = playBtn.dataset.docId;
-        if (docId) {
-          if (docId !== activeDocId) switchToDoc(docId);
-          toggleHtmlPreview();
-        }
-        return;
-      }
-      const menuBtnEl = e.target.closest('.doc-tab-menu-btn');
-      if (menuBtnEl) {
-        e.stopPropagation();
-        const docId = menuBtnEl.dataset.docId;
-        if (docId) showDocTabMenu(menuBtnEl, docId);
-        return;
-      }
-      const closeBtn = e.target.closest('.doc-tab-close');
-      if (!closeBtn) return;
-      e.stopPropagation();
-      const docId = closeBtn.dataset.docId;
-      if (docId) closeTab(docId);
-    };
-    tabBar.addEventListener('click', tabBar._closeHandler);
-
-    // Wire drag-to-reorder
-    initTabDragReorder(tabBar);
-
-    // Wire new doc button
-    const newBtn = document.getElementById('doc-tab-new-btn');
-    if (newBtn) {
-      newBtn.addEventListener('click', async () => {
-        let sessionId = docs.get(activeDocId)?.sessionId
-          || _lastSessionId
-          || (sessionModule && sessionModule.getCurrentSessionId());
-        if (!sessionId) {
-          try {
-            sessionId = await _autoCreateSession();
-          } catch (e) {
-            console.error('Failed to auto-create session for document:', e);
-            return;
-          }
-        }
-        createDocument(sessionId);
-      });
-    }
-
-    // Scroll active tab into view after DOM is laid out
-    requestAnimationFrame(() => {
-      const at = document.getElementById('doc-tab-scroll')?.querySelector('.doc-tab.active');
-      _scrollTabIntoView(at, 'auto');
-    });
   }
 
   /** Start inline editing of a tab title */
@@ -3448,6 +3284,16 @@ import * as Modals from './modalManager.js';
     _hideLoadingOverlay();
     if (_diffModeActive) exitDiffMode(true);
 
+    if (sessionModule && sessionModule.addDocumentTab) {
+      sessionModule.addDocumentTab(docId);
+    }
+    if (window._fahmikunActiveTabId !== 'doc-' + docId) {
+      window._fahmikunActiveTabId = 'doc-' + docId;
+      if (sessionModule && sessionModule.syncTabViews) {
+        sessionModule.syncTabViews();
+      }
+    }
+
     // Save current doc state before switching
     saveCurrentToMap();
 
@@ -3608,6 +3454,9 @@ import * as Modals from './modalManager.js';
     // Save current editor content to map so the check below uses fresh data
     saveCurrentToMap();
     _detachDocFromSession(docId, { toast: true });
+    if (sessionModule && sessionModule.removeDocumentTabOnly) {
+      sessionModule.removeDocumentTabOnly(docId);
+    }
     // Find next tab in the current session
     const curSession = sessionModule?.getCurrentSessionId() || '';
     let nextId = null;
@@ -4021,18 +3870,16 @@ import * as Modals from './modalManager.js';
       });
     }
 
-    // Insert after chat-container (appears on right by default)
-    // If sidebar is on the right, insert before chat-container instead
+    // Append inside chat-container so the top tabs remain visible
+    container.appendChild(pane);
+    container.appendChild(divider); // Hidden via CSS, but keeps listeners/references intact
+
     const sidebar = document.getElementById('sidebar');
     const isRight = sidebar && sidebar.classList.contains('right-side');
     if (isRight) {
       pane.classList.add('doc-left');
-      container.parentNode.insertBefore(pane, container);
-      container.parentNode.insertBefore(divider, container);
     } else {
       pane.classList.remove('doc-left');
-      container.after(divider);
-      divider.after(pane);
     }
 
     // Slide-in animation from the correct side
@@ -5697,6 +5544,9 @@ import * as Modals from './modalManager.js';
       return;
     }
     isOpen = false;
+    if (sessionModule && sessionModule.setActiveTab) {
+      sessionModule.setActiveTab(sessionModule.getCurrentSessionId() || 'new-chat');
+    }
     // On touch, closing the doc should leave the keyboard DOWN. The tap blurs
     // the textarea (keyboard starts down), but a stray refocus during teardown
     // (the view behind regaining focus, etc.) was bouncing it back up. Blur any
@@ -6095,7 +5945,6 @@ import * as Modals from './modalManager.js';
     }
   }
 
-  /** Add a document to the tabs map */
   function addDocToTabs(doc, sessionId) {
     const existing = docs.get(doc.id);
     docs.set(doc.id, {
@@ -6113,6 +5962,9 @@ import * as Modals from './modalManager.js';
       sourceEmailAccountId: doc.source_email_account_id || null,
       sourceEmailMessageId: doc.source_email_message_id || null,
     });
+    if (sessionModule && sessionModule.addDocumentTab) {
+      sessionModule.addDocumentTab(doc.id);
+    }
   }
 
   /** Populate the editor with document data (used internally) */
@@ -9730,6 +9582,12 @@ const documentModule = {
   openLibrary,
   closeLibrary,
   isLibraryOpen,
+  switchToDoc,
+  getDoc: (id) => docs.get(id),
+  isOpenFn: () => isOpen,
+  getActiveDocId: () => activeDocId,
+  saveCurrentToMap,
+  closeTab,
 };
 
 export default documentModule;

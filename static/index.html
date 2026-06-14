@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <title>Fahmikun Chat</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 4L16 22L6 22Z' fill='%23e06c75'/%3E%3Cpath d='M16 8L16 22L24 22Z' fill='%23e06c75' opacity='0.6'/%3E%3Cpath d='M4 24Q10 20 16 24Q22 28 28 24' stroke='%23e06c75' stroke-width='2.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/png" sizes="192x192" href="/static/icon-192.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/icon-192.png">
+  <link rel="shortcut icon" href="/favicon.ico" type="image/x-icon">
   <link rel="manifest" href="/static/manifest.json">
   <meta name="theme-color" content="#282c34">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -213,6 +216,9 @@
       }, { once: true });
     })();
   </script>
+  <link rel="stylesheet" href="/static/lib/xterm.css" />
+  <script src="/static/lib/xterm.js"></script>
+  <script src="/static/lib/addon-fit.js"></script>
   <link rel="stylesheet" href="/static/style.css">
   <link rel="modulepreload" href="/static/app.js">
   <link rel="modulepreload" href="/static/js/chat.js">
@@ -572,6 +578,7 @@
               <option value="mono">Monospace</option>
               <option value="sans">Sans-serif</option>
               <option value="serif">Serif</option>
+              <option value="inter">Inter</option>
             </select>
           </div>
           <div class="theme-fd-group">
@@ -653,6 +660,10 @@
   <!-- new session button removed — use + in send button instead -->
   <div class="icon-rail" id="icon-rail">
     <div class="rail-resize-handle" id="rail-resize-handle"></div>
+    <div class="rail-brand-logo-wrap" style="height: 36px; display: flex; align-items: center; justify-content: center; margin-bottom: 8px; flex-shrink: 0; width: 100%;">
+      <svg class="logo-boat" viewBox="0 0 32 32" aria-hidden="true" focusable="false" style="width: 1.4rem; height: 1.4rem; color: var(--brand-color, var(--red)); fill: currentColor;"><path d="M16 4L16 22L6 22Z" fill="currentColor"/><path d="M16 8L16 22L24 22Z" fill="currentColor" opacity="0.6"/><path d="M4 24Q10 20 16 24Q22 28 28 24" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round"/></svg>
+    </div>
+    <div class="rail-separator"></div>
     <!-- Static: core actions -->
     <button class="icon-rail-btn" id="rail-search-btn" title="Search conversations (Ctrl+K)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="10" cy="10" r="7"/><path d="M21 21l-4.35-4.35"/></svg></button>
     <button class="icon-rail-btn rail-new-chat" id="rail-new-session" title="New chat"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
@@ -673,6 +684,7 @@
     <button class="icon-rail-btn" id="rail-notes" title="Notes"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h10l4 4v14H5z"/><path d="M15 3v5h5"/><path d="M8 17.5 15.5 10l2.5 2.5L10.5 20H8z"/></svg></button>
     <button class="icon-rail-btn" id="rail-tasks" title="Tasks"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M9 16l2 2 4-4"/></svg></button>
     <button class="icon-rail-btn" id="rail-theme" title="Theme"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 0 0 20 5 5 0 0 0 5-5 3 3 0 0 0-3-3h-2a3 3 0 0 1-3-3 5 5 0 0 1 5-5"/></svg></button>
+    <button class="icon-rail-btn" id="rail-terminal" title="Terminal"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="1.5"/><polyline points="6 10 9 13 6 16"/><line x1="12" y1="16" x2="18" y2="16"/></svg></button>
     <div style="flex:1"></div>
     <!-- Static: bottom -->
     <button class="icon-rail-btn" id="rail-settings" title="Settings"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
@@ -683,6 +695,7 @@
     <div class="sidebar-header">
       <button class="sidebar-hamburger" id="sidebar-toggle-btn" title="Toggle sidebar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button>
       <div class="sidebar-brand" id="sidebar-brand-btn" style="cursor:pointer;" title="New chat">
+        <svg class="logo-boat" viewBox="0 0 32 32" aria-hidden="true" focusable="false" style="width: 1.35rem; height: 1.35rem; margin-right: 6px; vertical-align: middle; color: var(--brand-color, var(--red)); fill: currentColor; position: relative; left: -10px;"><path d="M16 4L16 22L6 22Z" fill="currentColor"/><path d="M16 8L16 22L24 22Z" fill="currentColor" opacity="0.6"/><path d="M4 24Q10 20 16 24Q22 28 28 24" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round"/></svg>
         <span class="sidebar-brand-title">Fahmikun</span>
       </div>
     </div>
@@ -699,6 +712,34 @@
            the Tasks modal (Activity + Settings tabs). The backend
            assistant session is still maintained for log_to_assistant()
            writes from scheduled tasks. -->
+
+      <!-- ── Mode Switcher Tabs (Chat / Cowork / Code) ────────────────── -->
+      <div id="cowork-mode-tabs">
+        <button class="cowork-tab-btn cowork-tab--active" data-mode="chat" id="cowork-tab-chat" title="Chat sessions">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+          </svg>
+          Chat
+        </button>
+        <button class="cowork-tab-btn" data-mode="cowork" id="cowork-tab-cowork" title="Workspaces & Projects">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+          </svg>
+          Cowork
+        </button>
+        <button class="cowork-tab-btn" data-mode="code" id="cowork-tab-code" title="Launch OpenCode Agent (Terminal)">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="16 18 22 12 16 6"/>
+            <polyline points="8 6 2 12 8 18"/>
+          </svg>
+          Code
+        </button>
+      </div>
+
+      <!-- ── Projects section (Claude-style workspaces) ──────────────────── -->
+      <div class="section" id="projects-sidebar-section">
+        <!-- rendered by projects.js -->
+      </div>
 
       <div class="section" id="sessions-section">
         <div class="section-header-flex">
@@ -915,6 +956,16 @@
           </svg>
           <span class="grow">Theme</span>
         </div>
+        <div class="list-item" id="tool-terminal-btn">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+            style="flex-shrink:0;opacity:0.5;">
+            <rect x="2" y="4" width="20" height="16" rx="1.5"/>
+            <polyline points="6 10 9 13 6 16"/>
+            <line x1="12" y1="16" x2="18" y2="16"/>
+          </svg>
+          <span class="grow">Terminal</span>
+        </div>
       </div>
     </div>
     <div class="sidebar-user-bar" id="sidebar-user-bar">
@@ -936,11 +987,13 @@
          (the sidebar that shows the visible brand is hidden off-canvas on
          mobile) so the page always exposes a single level-1 heading. -->
     <h1 class="a11y-visually-hidden">Fahmikun</h1>
+    <div id="chat-tabs-bar" class="chat-tabs-bar"></div>
     <div class="chat-top-bar">
       <button type="button" class="incognito-indicator" id="incognito-indicator" title="Nobody mode active — click to deactivate" style="display:none;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><line x1="8" y1="16" x2="16" y2="8"/><line x1="8" y1="8" x2="16" y2="16"/></svg></button>
       <div class="chat-meta-overlay"><span id="current-meta">Fahmikun Chat</span><span id="current-meta-count" class="chat-meta-count" aria-hidden="true"></span><span id="session-cost-display" class="session-cost-display" style="display:none;"></span><span class="export-dropdown-wrap" id="export-dropdown-wrap"><button type="button" class="export-dl-btn" id="export-dl-btn" title="More"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button><div class="export-dropdown-menu" id="export-dropdown-menu"><div class="export-dropdown-item" id="export-rename-btn"><span class="dropdown-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg></span><span>Rename</span></div><div class="export-dropdown-item" id="export-copy-btn"><span class="dropdown-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></span><span>Copy Chat</span></div><div class="export-dropdown-item" id="export-pdf-btn"><span class="dropdown-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15v-2h2a1.5 1.5 0 0 1 0 3H9z"/></svg></span><span>PDF</span></div><div class="export-dropdown-item" id="export-doc-btn"><span class="dropdown-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg></span><span>Save to Documents</span></div></div></span></div>    </div>
     <div id="welcome-screen">
-      <div class="welcome-name"><svg class="welcome-boat" viewBox="0 0 32 32"><path d="M16 4L16 22L6 22Z" fill="currentColor"/><path d="M16 8L16 22L24 22Z" fill="currentColor" opacity="0.6"/><path d="M4 24Q10 20 16 24Q22 28 28 24" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round"/></svg>Fahmikun</div>
+      <img class="welcome-logo" src="/static/icon-192.png" alt="Fahmikun Logo">
+      <div class="welcome-name">Fahmikun</div>
       <div class="welcome-sub" id="welcome-sub">Welcome, <span class="setup-trigger-link" style="color:var(--accent,var(--red));font-weight:600;cursor:pointer;text-decoration:underline;" title="Click to launch setup">type /setup</span> to get started.</div>
       <div class="welcome-tip" id="welcome-tip"></div>
       <button type="button" class="incognito-btn" id="incognito-btn" title="Enable Nobody mode — no memory, no history saved">
@@ -1323,6 +1376,26 @@
         <button class="close-btn" id="close-cookbook-modal" aria-label="Close cookbook">✖</button>
       </div>
       <div class="modal-body cookbook-body"></div>
+    </div>
+  </div>
+
+  <!-- Terminal Modal -->
+  <div id="terminal-modal" class="modal hidden">
+    <div class="modal-content" role="dialog" aria-label="Terminal">
+      <div class="modal-header">
+        <h4 style="margin:0;margin-right:auto;display:flex;align-items:center;gap:6px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><rect x="2" y="4" width="20" height="16" rx="1.5"/><polyline points="6 10 9 13 6 16"/><line x1="12" y1="16" x2="18" y2="16"/></svg>Terminal <span id="terminal-status" style="font-size: 11px; font-weight: normal; margin-left: 8px; padding: 2px 6px; border-radius: 4px; background: rgba(255,255,255,0.05); color: #8b949e;">Connecting...</span></h4>
+        <button id="terminal-opencode-btn" class="terminal-opencode-btn" title="Launch OpenCode AI coding agent" aria-label="Launch OpenCode">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          OpenCode
+        </button>
+        <div style="display:flex;align-items:center;gap:4px;margin-left:14px;">
+          <button class="modal-minimize-btn" id="terminal-minimize-btn" title="Minimize" aria-label="Minimize terminal">_</button>
+          <button class="close-btn" id="close-terminal-modal" aria-label="Close terminal">✖</button>
+        </div>
+      </div>
+      <div class="modal-body terminal-body" style="padding: 16px 10px 10px; overflow: hidden; background: #1e1e1e; display: flex; flex-direction: column; height: 100%;">
+        <div id="terminal-container" style="flex: 1; width: 100%; height: 100%; overflow: hidden;"></div>
+      </div>
     </div>
   </div>
 
@@ -2316,9 +2389,109 @@
 <script type="module" src="/static/js/settings.js"></script>
 <script type="module" src="/static/js/admin.js"></script>
 <script type="module" src="/static/js/assistant.js"></script>
+<script type="module" src="/static/js/projects.js"></script>
 <script type="module" src="/static/app.js"></script>  <!-- app.js must be LAST -->
 <script type="module" src="/static/js/init.js"></script>
 <script type="module" src="/static/js/a11y.js"></script>
 <script nonce="{{CSP_NONCE}}">if('serviceWorker' in navigator){navigator.serviceWorker.register('/static/sw.js').catch(()=>{});}</script>
+
+<!-- ═══════════════════════════════════════════════════════════════════════
+     Projects: Create dialog
+═══════════════════════════════════════════════════════════════════════ -->
+<div id="proj-create-modal" class="proj-modal-overlay" style="display:none">
+  <div class="proj-modal">
+    <div class="proj-modal-header">
+      <span>New Project</span>
+      <button id="proj-create-cancel" class="proj-modal-close" aria-label="Close">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
+    </div>
+    <div class="proj-modal-body">
+      <div class="proj-modal-row">
+        <label>Icon</label>
+        <input type="text" id="proj-create-emoji" class="proj-input proj-input--emoji" value="📁" maxlength="4" placeholder="📁">
+      </div>
+      <div class="proj-modal-row">
+        <label>Name <span style="color:var(--color-danger)">*</span></label>
+        <input type="text" id="proj-create-name" class="proj-input" placeholder="My Project" maxlength="200" autofocus>
+      </div>
+      <div class="proj-modal-row">
+        <label>Description</label>
+        <textarea id="proj-create-desc" class="proj-input proj-textarea" placeholder="What is this project for?" rows="2"></textarea>
+      </div>
+      <div class="proj-modal-error" role="alert"></div>
+    </div>
+    <div class="proj-modal-footer">
+      <button id="proj-create-cancel2" class="proj-btn proj-btn--ghost" onclick="document.getElementById('proj-create-modal').style.display='none'">Cancel</button>
+      <button id="proj-create-submit" class="proj-btn proj-btn--primary">Create Project</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════════════════
+     Projects: Settings panel (slide-over)
+═══════════════════════════════════════════════════════════════════════ -->
+<div id="proj-panel" class="proj-panel-overlay" style="display:none">
+  <div class="proj-panel">
+    <!-- Header -->
+    <div class="proj-panel-header">
+      <span id="proj-panel-title" class="proj-panel-title">Project</span>
+      <button id="proj-panel-close" class="proj-modal-close" aria-label="Close panel">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Meta fields -->
+    <div class="proj-panel-meta">
+      <div class="proj-panel-meta-row">
+        <input type="text" id="proj-panel-emoji" class="proj-input proj-input--emoji" maxlength="4" placeholder="📁">
+        <input type="text" id="proj-panel-name" class="proj-input proj-input--name" placeholder="Project name" maxlength="200">
+      </div>
+      <textarea id="proj-panel-desc" class="proj-input proj-textarea proj-panel-desc" placeholder="Description (optional)" rows="2"></textarea>
+    </div>
+
+    <!-- Tabs -->
+    <div class="proj-panel-tabs">
+      <button class="proj-panel-tab proj-panel-tab--active" data-tab="instructions">📋 Instructions</button>
+      <button class="proj-panel-tab" data-tab="knowledge">📎 Knowledge</button>
+    </div>
+
+    <!-- Tab: Instructions -->
+    <div class="proj-panel-content" data-tab="instructions" style="display:block">
+      <p class="proj-panel-hint">These instructions are automatically injected into every chat within this project. Use them to define the AI's role, tone, and expertise.</p>
+      <textarea id="proj-panel-instructions" class="proj-input proj-textarea proj-instructions" placeholder="e.g. You are a senior backend engineer. Always prefer clean, well-commented code. When reviewing code, point out edge cases and security issues." rows="10"></textarea>
+    </div>
+
+    <!-- Tab: Knowledge -->
+    <div class="proj-panel-content" data-tab="knowledge" style="display:none">
+      <p class="proj-panel-hint">Upload files to give the AI persistent context for every chat in this project. Text is extracted and injected automatically.</p>
+      <div id="proj-dropzone" class="proj-dropzone">
+        <div id="proj-files-list" class="proj-files-list">
+          <div class="proj-files-empty">No files yet.</div>
+        </div>
+        <div class="proj-dropzone-hint">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          Drop a file here or
+          <button id="proj-upload-btn" class="proj-btn proj-btn--ghost proj-btn--sm">+ Upload File</button>
+        </div>
+        <input type="file" id="proj-file-input" style="display:none" accept=".txt,.md,.pdf,.py,.js,.ts,.html,.css,.json,.yaml,.yml,.csv,.sql,.log,.sh,.bash,.xml,.rst">
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="proj-panel-footer">
+      <button id="proj-panel-delete" class="proj-btn proj-btn--danger proj-btn--sm">Delete Project</button>
+      <button id="proj-panel-save" class="proj-btn proj-btn--primary">Save Changes</button>
+    </div>
+  </div>
+</div>
+
+<!-- Save toast -->
+<div id="proj-save-toast" class="proj-toast">✓ Saved</div>
+
 </body>
 </html>

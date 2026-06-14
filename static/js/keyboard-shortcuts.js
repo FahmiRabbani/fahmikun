@@ -12,7 +12,7 @@ const _defaultKeybinds = {
   // Open-tool shortcuts (Calendar bound by default; rest unbound).
   open_calendar: 'ctrl+alt+c', open_compare: '', open_cookbook: '',
   open_research: '', open_gallery: '', open_library: '', open_memory: '',
-  open_notes: '', open_tasks: '', open_theme: '',
+  open_notes: '', open_tasks: '', open_theme: '', open_terminal: 'ctrl+`',
 };
 
 export function _matchesCombo(e, combo, isMac = IS_MAC) {
@@ -108,6 +108,7 @@ export function initKeyboardShortcuts(modules) {
     'compare-model-overlay':  'tool-compare-btn',
     'calendar-modal':         'tool-calendar-btn',
     'email-lib-modal':        'email-section-title',
+    'terminal-modal':         'tool-terminal-btn',
   };
   let _lastWindow = 'settings-modal';
 
@@ -216,7 +217,7 @@ export function initKeyboardShortcuts(modules) {
             if (chatModule && chatModule.showWelcomeScreen) chatModule.showWelcomeScreen();
           }
         });
-      });
+      }).catch(() => {});
       return;
     }
     if (_matchesCombo(e, kb.new_session)) {
@@ -273,6 +274,7 @@ export function initKeyboardShortcuts(modules) {
       open_notes:    'tool-notes-btn',
       open_tasks:    'tool-tasks-btn',
       open_theme:    'tool-theme-btn',
+      open_terminal: 'tool-terminal-btn',
     };
     for (const action in _toolBtns) {
       if (_matchesCombo(e, kb[action])) {
